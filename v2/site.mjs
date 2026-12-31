@@ -102,7 +102,7 @@ function shell() {
   const signature = link('',home,'footer-brand')
   signature.append(image(url('images/HOPE学堂logo.png'),'HOPE学堂','logo'),el('span','','2016—2026'))
   foot.append(signature,link('返回展览首页',home))
-  if (localAdminBuild) foot.append(link('档案管理',url('admin/')))
+  
   foot.append(el('small','site-version',versionText()))
 }
 function columnNavigation() {
@@ -160,7 +160,7 @@ function photoById(id) {
 }
 
 function recordPhoto(key,record) {
-  const ids = [key==='media'?record.id:record.cover,...(record.groups || []).flatMap(group=>group.images),...(record.media || [])]
+  const ids = [key==='media'?record.id:record.cover,...(record.groups || []).flatMap(group=>group.images),...(record.blocks || []).flatMap(block=>block.type==='gallery'?block.images||[]:[]),...(record.media || [])]
   return ids.map(photoById).find(Boolean)
 }
 
@@ -428,6 +428,7 @@ function prose(text) {
 
 function gallery(group) {
   const wrap = el('div','gallery '+group.layout)
+  if (group.layout==='carousel') {wrap.tabIndex=0;wrap.setAttribute('role','region');wrap.setAttribute('aria-label','滑动相册，使用左右方向键或横向滑动浏览')}
   for (const id of group.images) {
     const media = data.media.find(m=>m.id===id && m.type==='图片')
     const src = media && asset(media.display || media.url)
@@ -471,8 +472,17 @@ function detail() {
     article.append(el('p','detail-meta',label+' · '+record.firstPublishedAt))
   }
   if (record.cover || (key==='media' && record.type==='图片')) article.append(gallery({images:[record.cover||record.id],layout:'single'}))
-  if (record.body) article.append(prose(record.body))
-  for (const group of record.groups || []) article.append(gallery(group))
+  if (Array.isArray(record.blocks)) {
+    for (const block of record.blocks) {
+      if (block.type==='gallery') article.append(gallery(block))
+      else if (block.type==='heading') article.append(el('h2','block-heading',block.text || ''))
+      else if (block.type==='quote') article.append(el('blockquote','block-quote',block.text || ''))
+      else if (block.type==='text') article.append(prose(block.text))
+    }
+  } else {
+    if (record.body) article.append(prose(record.body))
+    for (const group of record.groups || []) article.append(gallery(group))
+  }
   const sourceUrl = asset(record.url)
   if (sourceUrl && !(key==='media' && record.type==='图片')) {
     const attachment = link('打开原始资料 ↗',sourceUrl,'button')
@@ -539,3 +549,4 @@ try {
   console.error(e)
   main.replaceChildren(empty(publicPreview?'公开版预览已失效，请返回档案管理重新生成。':'暂时无法载入展览，请刷新重试。'))
 }
+

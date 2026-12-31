@@ -44,6 +44,9 @@ export function publicData(db) {
         if (record[ref]) record[ref] = record[ref].filter(id => ids[ref].has(id))
       }
       if (!ids.media.has(record.cover)) delete record.cover
+      if (record.blocks) record.blocks = record.blocks.map(block => block.type === 'gallery' ? ({
+        ...block, images:(block.images || []).filter(id => ids.media.has(id))
+      }) : block).filter(block => block.type !== 'gallery' || block.images.length)
       if (record.groups) record.groups = record.groups.map(group => ({
         ...group, images:group.images.filter(id => ids.media.has(id))
       })).filter(group => group.images.length)
@@ -58,10 +61,12 @@ export function linked(db, key, item, ref) {
   if (ref === 'media') {
     if (item.cover) selected.add(item.cover)
     for (const group of item.groups || []) group.images.forEach(id => selected.add(id))
+    for (const block of item.blocks || []) if (block.type==='gallery') (block.images||[]).forEach(id=>selected.add(id))
   }
   return db[ref].filter(other =>
     (ref !== key || other.id !== item.id) &&
     (selected.has(other.id) || other[key]?.includes(item.id) ||
-      (key === 'media' && (other.cover === item.id || other.groups?.some(group => group.images.includes(item.id)))))
+      (key === 'media' && (other.cover === item.id || other.groups?.some(group => group.images.includes(item.id)) || other.blocks?.some(block => block.type==='gallery' && block.images?.includes(item.id)))))
   )
 }
+
