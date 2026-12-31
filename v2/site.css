@@ -118,3 +118,11 @@ main{max-width:1344px;margin:auto;padding:0 clamp(1.25rem,4vw,4rem) 5rem;min-hei
 .archive-document-list{padding-inline-start:1.5rem}
 .archive-document-list li{padding:.55rem 0;overflow-wrap:anywhere}
 .archive-document-list .related-kind{margin-inline-start:.65rem}
+
+/* CMS content blocks coexist with the V2.1 legacy article model. */
+.gallery.triple{grid-template-columns:repeat(3,minmax(0,1fr))}
+.gallery.carousel{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;align-items:flex-start;padding-bottom:.5rem}
+.gallery.carousel figure{flex:0 0 88%;scroll-snap-align:start}
+.block-heading{margin:2rem 0 .8rem;font-size:1.5rem}
+.block-quote{border-left:4px solid #f8d308;margin:1.5rem 0;padding:.6rem 1rem;font-size:1.15rem;white-space:pre-wrap}
+@media(max-width:520px){.gallery.triple{grid-template-columns:repeat(2,minmax(0,1fr))}.gallery.text{grid-template-columns:1fr}.gallery.carousel figure{flex-basis:94%}}
