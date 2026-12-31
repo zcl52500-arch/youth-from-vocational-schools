@@ -17,3 +17,8 @@
 .review-patch{font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f6f7;padding:12px;max-height:420px;overflow:auto;border-radius:6px}
 .review-image{display:block;max-width:100%;max-height:360px;object-fit:contain;margin:10px 0}
 #dialog-content>.panel{margin-top:12px}#dialog-content>.note{margin:12px 0}
+
+.article-import .panel{margin:16px 0}.article-import .import-review{margin-top:16px}
+.import-row{border:1px solid var(--line);border-radius:9px;padding:14px;margin:12px 0;background:#fff}
+.import-row>.check{overflow-wrap:anywhere}.import-text-preview{max-height:320px;overflow:auto;background:#f6f7f8;padding:14px;border-radius:6px}
+.import-text-preview p,.import-text-preview h3{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 11px}.import-warnings{font-size:13px;color:#805c19;padding-left:23px;margin:8px 0}
