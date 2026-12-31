@@ -101,7 +101,7 @@ function shell() {
   const foot = document.querySelector('#footer')
   const signature = link('',home,'footer-brand')
   signature.append(image(url('images/HOPE学堂logo.png'),'HOPE学堂','logo'),el('span','','2016—2026'))
-  foot.append(signature,link('返回展览首页',home),link('档案管理',url('admin/')))
+  foot.append(signature,link('返回展览首页',home))
   
   foot.append(el('small','site-version',versionText()))
 }
