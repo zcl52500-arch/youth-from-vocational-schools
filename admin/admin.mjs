@@ -1,6 +1,7 @@
 import {refs,collections,types,archiveTypes,isPublic,safeUrl} from '../v2/model.mjs'
 import {clone,newId,layouts,editableBlocks,validateShape,preparePublication,summaryForPublication,rebaseWorkspace} from './core.mjs'
 import {submitReview} from './publish.mjs'
+import {MAX_FILES,MAX_FILE_BYTES,MAX_BATCH_BYTES,MAX_BATCH_TEXT,parseArticle,duplicateOf,recordsWithImportHistory,createImportedDrafts} from './import-articles.mjs'
 import {authorize,AUTH_RECHECK_MS} from './auth.mjs'
 import {api,ownerRequest,settingsURL,readPolicy,verifyProtection,setupProtection,lookupEditor,proposePolicy,listReviews,reviewDetails,statusOf,mergeReview,returnReview} from './management.mjs'
 const $=id=>document.getElementById(id)
@@ -116,7 +117,7 @@ function uploadDialog(done){
 function download(name,data){const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=el('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
 $('backup').onclick=()=>download('hope-cms-private-backup-'+new Date().toISOString().slice(0,10)+'.json',{format:'hope-cms-backup-v1',...work})
 $('restore').onclick=()=>$('import-file').click()
-$('import-file').onchange=async e=>{const active=session;if(!active)return;try{const f=e.target.files[0];if(!f)return;const data=JSON.parse(await f.text());if(session!==active)return;if(data.format!=='hope-cms-backup-v1'||!data.assets||!data.baseline)throw Error('不是 CMS 备份');validateShape(data.db);validateShape(data.baseline);if(!confirm('用此备份替换当前本地工作？请先保存现有备份。'))return;work={db:data.db,baseline:data.baseline,assets:data.assets};selected='';changed();render()}catch(e){alert(e.message)}finally{e.target.value=''}}
+$('import-file').onchange=async e=>{const active=session;if(!active)return;try{const f=e.target.files[0];if(!f)return;const data=JSON.parse(await f.text());if(session!==active)return;if(data.format!=='hope-cms-backup-v1'||!data.assets||!data.baseline)throw Error('不是 CMS 备份');validateShape(data.db);validateShape(data.baseline);if(!confirm('用此备份替换当前本地工作？请先保存现有备份。'))return;work={db:data.db,baseline:data.baseline,assets:data.assets,importHistory:data.importHistory&&typeof data.importHistory==='object'&&!Array.isArray(data.importHistory)?data.importHistory:{}};selected='';changed();render()}catch(e){alert(e.message)}finally{e.target.value=''}}
 $('publication').onclick=()=>{
  const wrap=el('div');let publication,changes;try{publication=preparePublication(work);changes=summaryForPublication(work.baseline,publication.data)}catch(e){wrap.append(el('p','error',e.message));dialog('请先完成发布检查',wrap);return}
  wrap.append(el('p','note','此次只会提交已确认公开的资料和相关图片到新的 GitHub 分支，并创建审核 PR。合并前不会修改线上网站。草稿及本地私密资料不会提交。'))
@@ -271,3 +272,101 @@ async function openReviewDetail(number){
 }
 $('people-management').onclick=()=>openPeople()
 $('review-center').onclick=()=>openReviewCenter()
+
+function openBulkImport(){
+ const active=session;if(!active||busy)return
+ const wrap=el('div','article-import')
+ const files=el('input');files.type='file';files.multiple=true;files.accept='.docx,.md,.markdown,.txt'
+ const category=el('select'),options=work.db.categories.map(c=>[c.id,c.title])
+ for(const [value,title] of options)category.append(new Option(title,value))
+ category.value=options.some(([id])=>id==='archive')?'archive':options[0]?.[0]||''
+ const topic=el('input');topic.placeholder='例如：十周年人物访谈（选填）'
+ const year=el('input');year.type='number';year.min=1900;year.max=2100;year.placeholder='不确定则留空'
+ const source=el('textarea');source.rows=2;source.placeholder='例如：HOPE学堂团队访谈原稿。勿在此填写不宜公开的个人资料。'
+ const msg=el('p','small',''),review=el('div','import-review'),rows=[]
+ const controls=el('div','split');controls.append(field('统一默认栏目',category),field('统一历史年份（选填）',year))
+ const settings=panel('批量设置',controls,field('统一主题（选填）',topic),field('资料来源（选填，发布时公开）',source))
+ const list=el('div','import-list'),count=el('p','small'),errors=el('div')
+ const save=btn('加入选中的本地草稿',()=>managementAction(save,msg,async()=>{
+  if(session!==active||!wrap.isConnected)return
+  const result=createImportedDrafts(work.db,rows,newId,work.importHistory||{})
+  if(!result.records.length)throw Error('没有可导入的新文章。请检查选择项和重复提醒。')
+  rows.length=0;work.db.content.unshift(...result.records);work.importHistory={...(work.importHistory||{}),...result.metadata}
+  changed();await saveChain
+  if(session!==active)return
+  const note=(result.skipped.length?'；另跳过 '+result.skipped.length+' 篇重复文章':'')
+  kind='content';selected=result.records[0].id;$('search').value='';render()
+  // Storage failure is explicitly reported; drafts remain in memory for backup.
+  if($('save-status').textContent.startsWith('保存失败')){msg.className='error';msg.textContent='已加入内存中的 '+result.records.length+' 篇草稿，但浏览器保存失败。请立即关闭窗口并导出备份，不要刷新。';save.disabled=true;rows.length=0;return}
+  closeDialog();alert('已导入 '+result.records.length+' 篇本地草稿'+note+'。请逐篇核对原稿、栏目、授权并添加图片；没有提交或发布任何资料。')
+ }),'primary')
+ save.disabled=true
+ function updateCount(){
+  const n=rows.filter(r=>r.selected).length
+  count.textContent='成功解析 '+rows.length+' 篇；选中 '+n+' 篇。未选中或重复文件不会导入。'
+  save.disabled=!n
+ }
+ function settingsTo(row){row.category=category.value;row.topic=topic.value;row.source=source.value;row.year=year.value}
+ function duplicateLabel(row){return duplicateOf(row,recordsWithImportHistory(work.db,work.importHistory||{}))}
+ function redraw(){
+  list.replaceChildren()
+  for(const row of rows){
+   const card=el('section','import-row')
+   const label=el('label','check'),check=el('input');check.type='checkbox';check.checked=row.selected
+   label.append(check,el('strong','',row.fileName))
+   const title=el('input');title.value=row.title
+   const select=el('select');for(const [v,t] of options)select.append(new Option(t,v));select.value=row.category
+   const info=el('p','small'),override=el('label','check'),allow=el('input');allow.type='checkbox';allow.checked=!!row.allowSameTitle
+   override.append(allow,el('span','','确认是不同文章，允许相同标题'));override.hidden=true
+   function refreshDuplicate(){
+    const d=duplicateLabel(row),prior=rows.slice(0,rows.indexOf(row)).filter(r=>r.selected)
+    const within=duplicateOf(row,prior),dupe=d?.kind==='exact'?d:within?.kind==='exact'?within:d||within
+    info.className=dupe?'error':'small'
+    info.textContent=dupe?(dupe.kind==='exact'?'检测到相同文件或正文，将跳过：':'标题与现有记录相同：')+(dupe.record.title||dupe.record.fileName):row.blocks.length+' 个内容块 · '+row.blocks.map(b=>b.text.length).reduce((a,b)=>a+b,0)+' 字符'
+    override.hidden=dupe?.kind!=='title'
+    check.disabled=dupe?.kind==='exact'
+    if(dupe?.kind==='exact'||(dupe?.kind==='title'&&!allow.checked)){row.selected=false;check.checked=false}
+   }
+   check.onchange=()=>{row.selected=check.checked;redraw()}
+   allow.onchange=()=>{row.allowSameTitle=allow.checked;row.selected=allow.checked;redraw()}
+   title.oninput=()=>{row.title=title.value;refreshDuplicate();updateCount()}
+   select.onchange=()=>row.category=select.value
+   card.append(label,field('文章标题',title),field('所属栏目',select),info,override)
+   if(row.warnings.length){const warning=el('ul','import-warnings');for(const w of row.warnings)warning.append(el('li','',w));card.append(warning)}
+   const details=el('details');details.append(el('summary','','核对正文与小标题'))
+   const preview=el('div','import-text-preview');for(const b of row.blocks)preview.append(el(b.type==='heading'?'h3':'p','',b.text));details.append(preview);card.append(details)
+   list.append(card);refreshDuplicate()
+  }
+  updateCount()
+ }
+ const apply=btn('将批量设置应用至所有解析成功的文章',()=>{for(const row of rows)settingsTo(row);redraw()})
+ settings.append(apply)
+ const parse=btn('解析所选文件',()=>managementAction(parse,msg,async()=>{
+  if(session!==active||!wrap.isConnected)return
+  const input=[...files.files]
+  if(!input.length)throw Error('请先选择访谈或文章文件。')
+  if(input.length>MAX_FILES||input.reduce((s,f)=>s+f.size,0)>MAX_BATCH_BYTES||input.some(f=>f.size>MAX_FILE_BYTES))throw Error('每批最多 50 份、合计 80MB，每份最多 20MB。请分批或压缩原文件。')
+  rows.length=0;errors.replaceChildren();list.replaceChildren();save.disabled=true
+  const defaults={category:category.value,topic:topic.value,source:source.value,year:year.value};let total=0;files.disabled=true;apply.disabled=true;review.hidden=true
+  try{for(const [i,f] of input.entries()){
+   msg.className='small';msg.textContent='正在解析 '+(i+1)+' / '+input.length+' · '+f.name
+   try{
+    const row=await parseArticle(f)
+    if(session!==active||!wrap.isConnected||!$('dialog').open)return
+    const size=row.blocks.reduce((n,b)=>n+b.text.length,0)
+    if(total+size>MAX_BATCH_TEXT)throw Error('本批累计正文超过 200 万字，请在下一批导入此文件。')
+    total+=size;row.selected=!duplicateOf(row,[...recordsWithImportHistory(work.db,work.importHistory||{}),...rows]);Object.assign(row,defaults);rows.push(row)
+   }catch(e){errors.append(el('p','error',f.name+'：'+e.message))}
+  }}finally{files.disabled=false;apply.disabled=false}
+  msg.textContent='文件解析完成。请检查每篇标题、栏目及警告，再选择导入。'
+  review.hidden=false;redraw()
+ }),'primary')
+ const all=btn('全选不重复文章',()=>{for(const row of rows)row.selected=!duplicateLabel(row)&&!row.allowSameTitle;redraw()})
+ const none=btn('取消全选',()=>{for(const row of rows)row.selected=false;redraw()})
+ const actions=el('div','upload-row');actions.append(all,none)
+ review.hidden=true;review.append(count,actions,list,save)
+ wrap.append(el('p','note','每个文件生成一篇人物故事草稿；不使用 AI 改写，不上传原文到服务器，不会立即公开。支持 Word (.docx)、Markdown (.md/.markdown) 和 UTF-8 文本 (.txt)。Word 内嵌图片及复杂样式不自动导入，可在文章编辑器补充。'),field('批量选择文章文件（最多50份）',files),settings,parse,msg,errors,review)
+ files.onchange=()=>{rows.length=0;review.hidden=true;list.replaceChildren();errors.replaceChildren();save.disabled=true;msg.textContent='已选择 '+files.files.length+' 个文件，请点击解析。'}
+ dialog('批量导入文章 · 本地草稿',wrap)
+}
+$('bulk-import').onclick=openBulkImport
