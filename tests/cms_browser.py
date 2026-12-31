@@ -1,9 +1,14 @@
 from playwright.sync_api import sync_playwright
 from PIL import Image
-import tempfile, pathlib, json, os, base64
+import tempfile, pathlib, json, os, base64, zipfile
 with tempfile.TemporaryDirectory() as td:
     f=pathlib.Path(td)/"sample.png"
     Image.new("RGB",(640,400),(0,124,195)).save(f)
+    md=pathlib.Path(td)/"访谈A.md"
+    md.write_text("# 学生访谈A\n\n我，嗯，想继续学习。\n\n## 后来的生活\n\n原话。",encoding="utf-8")
+    docx=pathlib.Path(td)/"访谈B.docx"
+    with zipfile.ZipFile(docx,"w",compression=zipfile.ZIP_DEFLATED) as z:
+        z.writestr("word/document.xml",'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:pStyle w:val="Title"/></w:pPr><w:r><w:t>老师访谈B</w:t></w:r></w:p><w:p><w:r><w:t>问：后来呢？</w:t></w:r></w:p><w:p><w:r><w:t>答：我继续做教育。</w:t></w:r></w:p></w:body></w:document>')
     with sync_playwright() as p:
         browser=p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH","/usr/bin/chromium"),args=["--no-sandbox"])
         page=browser.new_page(viewport={"width":1440,"height":1000})
@@ -19,6 +24,25 @@ with tempfile.TemporaryDirectory() as td:
         page.locator("#login-token").fill("test-only")
         page.get_by_role("button",name="验证身份并登录").click()
         page.get_by_text("戏剧社团", exact=False).first.wait_for()
+        page.on("dialog",lambda d:d.accept())
+        page.get_by_role("button",name="批量导入文章").click()
+        page.locator("dialog input[type=file]").set_input_files([str(md),str(docx)])
+        page.get_by_role("button",name="解析所选文件").click()
+        page.get_by_text("成功解析 2 篇",exact=False).wait_for()
+        page.locator(".import-row").nth(0).get_by_label("所属栏目").select_option("stories")
+        page.locator(".import-row").nth(1).get_by_label("所属栏目").select_option("teachers")
+        page.get_by_role("button",name="加入选中的本地草稿").click()
+        page.get_by_role("button",name="学生访谈A",exact=False).wait_for()
+        page.get_by_role("button",name="老师访谈B",exact=False).click()
+        assert page.get_by_label("所属栏目").input_value()=="teachers"
+        assert page.locator(".block textarea").first.input_value()=="问：后来呢？"
+        assert not page.get_by_label("确认已获得适合公开展示的授权").is_checked()
+        page.get_by_role("button",name="批量导入文章").click()
+        page.locator("dialog input[type=file]").set_input_files([str(md),str(docx)])
+        page.get_by_role("button",name="解析所选文件").click()
+        page.get_by_text("选中 0 篇",exact=False).wait_for()
+        assert page.get_by_role("button",name="加入选中的本地草稿").is_disabled()
+        page.get_by_label("关闭").click()
         page.get_by_role("button",name="＋ 新建").click()
         page.get_by_label("标题 / 名称").fill("浏览器测试稿")
         page.get_by_role("button",name="＋ 正文").click()
