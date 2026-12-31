@@ -11,3 +11,9 @@
 .login-card .brand-label{display:block;color:var(--blue);font-size:12px;font-weight:700;margin-bottom:10px}
 .login-card h1{margin-bottom:12px}.login-card p{margin:12px 0;font-size:14px;color:var(--muted)}
 .login-card form{margin:24px 0 12px}.login-card form .primary{width:100%}.login-card details{padding:12px 0;border-top:1px solid var(--line);margin-bottom:18px}
+
+.manage-row{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding:12px 0}
+.manage-row>div{min-width:0;overflow-wrap:anywhere}.review-list{margin:12px 0}.review-row button{flex-shrink:0}
+.review-patch{font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f6f7;padding:12px;max-height:420px;overflow:auto;border-radius:6px}
+.review-image{display:block;max-width:100%;max-height:360px;object-fit:contain;margin:10px 0}
+#dialog-content>.panel{margin-top:12px}#dialog-content>.note{margin:12px 0}
