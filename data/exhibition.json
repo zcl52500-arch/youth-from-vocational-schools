@@ -147,7 +147,38 @@
       ]
     }
   ],
-  "media": [],
+  "media": [
+    {
+      "id": "6402bd28-a3d7-4028-b757-13ba3ebb432b",
+      "title": "Anime Workshop Stage Scene",
+      "type": "图片",
+      "rights": "confirmed",
+      "status": "published",
+      "source": "团队活动照片已经做过处理",
+      "url": "v2/media/6402bd28-a3d7-4028-b757-13ba3ebb432b.webp",
+      "display": "v2/media/6402bd28-a3d7-4028-b757-13ba3ebb432b-thumb.webp"
+    },
+    {
+      "id": "563aa536-811a-4c1a-9257-3c40584a9752",
+      "title": "Anime Stage Tug-of-War Scene",
+      "type": "图片",
+      "rights": "confirmed",
+      "status": "published",
+      "source": "团队活动照片已经做过处理",
+      "url": "v2/media/563aa536-811a-4c1a-9257-3c40584a9752.webp",
+      "display": "v2/media/563aa536-811a-4c1a-9257-3c40584a9752-thumb.webp"
+    },
+    {
+      "id": "a3253bc7-d5d2-4674-84e9-45b6255cdae0",
+      "title": "Joyful Anime Group on Stage",
+      "type": "图片",
+      "rights": "confirmed",
+      "status": "published",
+      "source": "团队活动照片已经做过处理",
+      "url": "v2/media/a3253bc7-d5d2-4674-84e9-45b6255cdae0.webp",
+      "display": "v2/media/a3253bc7-d5d2-4674-84e9-45b6255cdae0-thumb.webp"
+    }
+  ],
   "documents": [
     {
       "id": "public-source-1",
