@@ -2,6 +2,7 @@ import {refs,collections,types,archiveTypes,isPublic,safeUrl} from '../v2/model.
 import {clone,newId,layouts,editableBlocks,validateShape,preparePublication,summaryForPublication,rebaseWorkspace} from './core.mjs'
 import {submitReview} from './publish.mjs'
 import {authorize,AUTH_RECHECK_MS} from './auth.mjs'
+import {api,ownerRequest,settingsURL,readPolicy,verifyProtection,setupProtection,lookupEditor,proposePolicy,listReviews,reviewDetails,statusOf,mergeReview,returnReview} from './management.mjs'
 const $=id=>document.getElementById(id)
 const el=(tag,cls,text)=>{let n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n}
 const btn=(text,fn,cls='')=>{const n=el('button',cls,text);n.type='button';n.onclick=fn;return n}
@@ -123,7 +124,7 @@ $('publication').onclick=()=>{
  const list=el('ul');for(const [op,k,title] of changes)list.append(el('li','',op+' · '+titles[k]+' · '+title));wrap.append(el('h3','',changes.length+' 条档案变更，'+Object.keys(publication.assets).length+' 个本地素材'),list)
  wrap.append(el('p','small','当前账号：'+session.identity.login+'；提交前将重新核验授权。'))
  const check=el('input');check.type='checkbox';const label=el('label','check');label.append(check,el('span','','我已核对以上资料与图片，允许提交到公开 GitHub 仓库（包括待审核分支）。'));const msg=el('div','error');wrap.append(label,msg)
- const submit=btn('创建审核 PR',async()=>{if(busy)return;if(!session||!check.checked){msg.textContent='请先登录，并确认公开范围';return}busy=true;submit.disabled=true;$('close-dialog').disabled=true;const secret=session.token;try{let identity;try{identity=await authorize(secret)}catch(e){lock('授权校验失败：'+e.message);return}if(!session||identity.id!==session.identity.id){lock('账号已变化，请重新登录');return}const pr=await submitReview({token:secret,baseline:work.baseline,publication,onProgress:t=>msg.textContent=t});msg.className='success';msg.textContent='已创建审核 PR：';const a=el('a','','在 GitHub 查看 #'+pr.number+' ↗');a.href=pr.html_url;a.target='_blank';a.rel='noopener noreferrer';msg.append(a);wrap.append(el('p','note','合并并确认网站更新后，请点击“同步公开版”；系统保留本地草稿并检查冲突。'));submit.disabled=true}catch(e){msg.textContent=e.message;submit.disabled=false}finally{busy=false;$('close-dialog').disabled=false}},'primary');wrap.append(submit);dialog('审核发布 · 不直接改主分支',wrap)
+ const submit=btn('创建审核 PR',async()=>{if(busy)return;if(!session||!check.checked){msg.textContent='请先登录，并确认公开范围';return}busy=true;submit.disabled=true;$('close-dialog').disabled=true;const secret=session.token;try{let identity;try{identity=await authorize(secret)}catch(e){lock('授权校验失败：'+e.message);return}if(!session||identity.id!==session.identity.id){lock('账号已变化，请重新登录');return}const pr=await submitReview({token:secret,baseline:work.baseline,publication,onProgress:t=>msg.textContent=t});msg.className='success';msg.textContent='已创建审核 PR：';const a=el('a','','在 GitHub 查看 #'+pr.number+' ↗');a.href=pr.html_url;a.target='_blank';a.rel='noopener noreferrer';msg.append(a);wrap.append(el('p','note','合并并确认网站更新后，请点击“同步公开版”；系统保留本地草稿并检查冲突。'));submit.disabled=true}catch(e){msg.textContent=e.message;submit.disabled=false}finally{busy=false;$('close-dialog').disabled=false}},'primary');wrap.append(submit,btn('查看审核记录',()=>openReviewCenter()));dialog('审核发布 · 不直接改主分支',wrap)
 }
 function addRefresh(){if($('sync-button'))return;const b=btn('同步公开版',async()=>{try{const active=session;const db=await online();if(!active||session!==active)return;work=rebaseWorkspace(work,db);selected='';changed();render();alert('已同步公开版，本地未发布草稿保留。')}catch(e){alert(e.message+'\n请先导出备份，人工核对后再同步。')} });$('collections').after(b);b.className='small';b.id='sync-button'}
 function uploadPdf(r){const wrap=el('div'),file=el('input');file.type='file';file.accept='application/pdf,.pdf';const msg=el('p','error');wrap.append(el('p','note','PDF 暂存于本地，须填写来源和授权并列入发布才会提交。单份最多10MB。'),field('选择 PDF',file),msg);const b=btn('加入本地档案',async()=>{const active=session;if(!active)return;try{const f=file.files[0];if(!f||f.type!=='application/pdf'||f.size>10*1024*1024)throw Error('请选择10MB以内的PDF');const path='v2/media/'+newId()+'.pdf';const asset=await asDataUrl(f);if(session!==active)return;work.assets[path]=asset;r.url=path;r.type='文献';if(!r.title)r.title=f.name.replace(/\.pdf$/i,'');r.rights='pending';r.status='draft';changed();closeDialog();render()}catch(e){msg.textContent=e.message}},'primary');wrap.append(b);dialog('上传 PDF',wrap)}
@@ -131,15 +132,142 @@ async function init(identity){work=await getSaved(identity.id);if(!work){const d
 function lock(reason='已退出登录。'){
  clearInterval(recheckTimer);recheckTimer=null;session=null;work=null;selected='';
  $('workspace').hidden=true;$('editor-actions').hidden=true;$('login-panel').hidden=false;
- $('dialog').close();$('dialog-content').replaceChildren();$('main').replaceChildren();$('records').replaceChildren();$('collections').replaceChildren();
+ $('people-management').hidden=true;$('dialog').close();$('dialog-content').replaceChildren();$('main').replaceChildren();$('records').replaceChildren();$('collections').replaceChildren();
  $('identity').textContent='';$('save-status').textContent='尚未登录';$('login-message').textContent=reason;
 }
 $('logout').onclick=async()=>{if(busy)return;await saveChain;lock();location.reload()}
 async function recheck(){if(!session||busy)return;const active=session;try{const identity=await authorize(active.token);if(session===active&&identity.id!==active.identity.id)lock('身份变化，请重新登录。')}catch(e){if(session===active)lock('授权校验失败，编辑界面已锁定。'+e.message)}}
 $('login-form').onsubmit=async e=>{
  e.preventDefault();if(session)return;const token=$('login-token').value.trim();$('login-token').value='';$('login-submit').disabled=true;$('login-message').textContent='正在核验账号与授权…';
- try{const identity=await authorize(token);session={identity,token};await init(identity);$('identity').textContent=identity.login+' · '+(identity.role==='owner'?'管理员':'编辑者');$('login-panel').hidden=true;$('workspace').hidden=false;$('editor-actions').hidden=false;$('login-message').textContent='';recheckTimer=setInterval(recheck,AUTH_RECHECK_MS)}
+ try{const identity=await authorize(token);session={identity,token};await init(identity);$('identity').textContent=identity.login+' · '+(identity.role==='owner'?'管理员':'编辑者');$('people-management').hidden=identity.role!=='owner';$('login-panel').hidden=true;$('workspace').hidden=false;$('editor-actions').hidden=false;$('login-message').textContent='';recheckTimer=setInterval(recheck,AUTH_RECHECK_MS)}
  catch(e){lock(e.message)}
  finally{$('login-submit').disabled=false}
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)recheck()})
+
+const externalLink=(label,url)=>{const a=el('a','',label);a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a}
+function activeOwner(){if(session?.identity.role!=='owner')throw Error('仅管理员可操作。');return session}
+function managementAction(button,msg,action){
+ if(busy)return
+ busy=true;button.disabled=true;$('close-dialog').disabled=true
+ Promise.resolve().then(action).catch(e=>{msg.className='error';msg.textContent=e.message}).finally(()=>{busy=false;button.disabled=false;$('close-dialog').disabled=false})
+}
+async function openPeople(){
+ const active=activeOwner(),wrap=el('div'),msg=el('p','small','读取 GitHub 授权与规则…')
+ wrap.append(msg);dialog('人员与权限',wrap)
+ try{
+  const request=await ownerRequest(active.token),policy=await readPolicy(request),protectedBranch=await verifyProtection(request)
+  if(session!==active||!wrap.isConnected)return
+  wrap.replaceChildren(el('p','note','管理员是仓库所有者；编辑者名单使用 GitHub 数字 ID。授权申请合并才生效。真实仓库访问权限还需在 GitHub 维护。'))
+  const protection=panel('主分支保护',el('p',protectedBranch?'success':'error',protectedBranch?'检测到 update / deletion / non_fast_forward 规则已启用。请核实仅 Repository admin 可通过 PR 绕过。':'主分支缺少必要规则：暂不允许新增编辑者。'))
+  protection.append(externalLink('GitHub 分支规则设置 ↗',settingsURL+'/rules'))
+  const setup=el('details');setup.append(el('summary','','由 CMS 一次性建立主分支保护'))
+  setup.append(el('p','small','需要另建仅限本仓库的 fine-grained PAT：Administration 读写、Contents 只读、Metadata 只读。只用于此次操作，不会存储。已有同名规则不同设置时不会覆盖。'))
+  const secret=el('input');secret.type='password';secret.autocomplete='off';secret.placeholder='一次性管理员设置令牌'
+  const setupMsg=el('p','small'),setupButton=btn('创建并核验规则',()=>managementAction(setupButton,setupMsg,async()=>{
+   activeOwner();const token=secret.value.trim();secret.value=''
+   if(!token)throw Error('请输入专用设置令牌。')
+   if(!confirm('确认启用 main 主分支保护，仅仓库管理员可通过 PR 更新 main？'))return
+   const rule=await setupProtection(token)
+   setupMsg.className='success';setupMsg.textContent='规则已创建并核验：'+rule.name+'。请撤销此次设置令牌，再刷新授权管理。'
+  }),'primary')
+  setup.append(field('独立设置令牌',secret),setupButton,setupMsg);protection.append(setup);wrap.append(protection)
+  const list=panel('已授权人员')
+  list.append(el('p','','管理员：'+policy.owner.login+' · ID '+policy.owner.id))
+  if(!policy.editors.length)list.append(el('p','small','目前没有普通编辑者。'))
+  const opMsg=el('p','small')
+  const propose=async next=>{
+   activeOwner();const pr=await proposePolicy({token:active.token,original:policy,next})
+   if(session!==active)return
+   opMsg.className='success';opMsg.replaceChildren(document.createTextNode('授权申请已创建，合并后生效：'),externalLink('#'+pr.number+' ↗',pr.html_url),btn('在 CMS 审核',()=>openReviewDetail(pr.number)))
+  }
+  for(const editor of policy.editors){
+   const row=el('div','manage-row');row.append(el('span','',editor.login+' · ID '+editor.id))
+   const revoke=btn('取消名单授权',()=>managementAction(revoke,opMsg,async()=>{
+    if(!confirm('取消 '+editor.login+' 的 CMS 授权？请同步在 GitHub 移除仓库协作者权限。'))return
+    await propose({...policy,editors:policy.editors.filter(x=>x.id!==editor.id)})
+   }),'danger');row.append(revoke);list.append(row)
+  }
+  list.append(externalLink('GitHub 仓库协作者设置（邀请 / 撤销实际访问）↗',settingsURL+'/access'));wrap.append(list)
+  const login=el('input');login.placeholder='GitHub 用户名（不是邮箱）'
+  const confirmProtection=el('input');confirmProtection.type='checkbox';const confirmLabel=el('label','check');confirmLabel.append(confirmProtection,el('span','','我已在 GitHub 核实仅管理员可绕过 main 规则，且该账号已接受仓库邀请。'))
+  const add=btn('核验账号并创建授权申请',()=>managementAction(add,opMsg,async()=>{
+   if(!protectedBranch||!confirmProtection.checked)throw Error('请先完成实际分支保护与协作者邀请。')
+   const user=await lookupEditor(request,login.value.trim())
+   if(policy.editors.some(e=>e.id===user.id))throw Error('该账号已经在名单中。')
+   if(!confirm('授权 '+user.login+'（GitHub ID '+user.id+'）成为编辑者？'))return
+   await propose({...policy,editors:[...policy.editors,user]})
+  }),'primary');add.disabled=!protectedBranch
+  wrap.append(panel('新增编辑者',el('p','small','先在 GitHub 邀请，并等待对方接受；外部协作者需用仅勾选 public_repo 的短期 classic PAT；此令牌涉及其全部有权访问的公开仓库，建议使用专门的协作账号。不要共享管理员令牌。'),field('GitHub 用户名',login),confirmLabel,add),opMsg,btn('刷新名单及保护状态',openPeople))
+ }catch(e){msg.className='error';msg.textContent=e.message}
+}
+async function openReviewCenter(){
+ const active=session;if(!active)return
+ const wrap=el('div'),msg=el('p','small','正在读取审核记录…');wrap.append(msg);dialog('审核管理',wrap)
+ try{
+  const request=api(active.token),all=await listReviews(request)
+  if(session!==active||!wrap.isConnected)return
+  const rows=active.identity.role==='owner'?all:all.filter(p=>p.user.id===active.identity.id)
+  const filters=el('div','upload-row'),list=el('div','review-list')
+  const draw=filter=>{
+   list.replaceChildren()
+   const matching=rows.filter(p=>filter==='全部'||statusOf(p)===filter)
+   for(const p of matching){
+    const row=el('div','manage-row review-row'),info=el('div')
+    info.append(el('strong','','#'+p.number+' '+p.title),el('p','small',statusOf(p)+' · '+p.user.login+' · '+(p.updated_at||'').slice(0,10)))
+    row.append(info,btn('查看',()=>openReviewDetail(p.number)));list.append(row)
+   }
+   if(!matching.length)list.append(el('p','small','没有符合条件的审核记录。'))
+  }
+  for(const f of ['待审核','已发布','已关闭 / 退回','全部'])filters.append(btn(f+' ('+rows.filter(p=>f==='全部'||statusOf(p)===f).length+')',()=>draw(f)))
+  wrap.replaceChildren(el('p','note','普通编辑者只查看自己的审核记录；管理员可查看全部。已合并表示内容已进入 main，Pages 部署还需要时间。'),filters,list,btn('刷新',openReviewCenter));draw('待审核')
+ }catch(e){msg.className='error';msg.textContent=e.message}
+}
+async function openReviewDetail(number){
+ const active=session;if(!active)return
+ const wrap=el('div'),msg=el('p','small','加载申请及完整文件清单…');wrap.append(btn('← 审核列表',openReviewCenter),msg);dialog('审核详情 #'+number,wrap)
+ try{
+  const request=api(active.token),d=await reviewDetails(request,number),p=d.pr
+  if(session!==active||!wrap.isConnected)return
+  if(active.identity.role!=='owner'&&p.user.id!==active.identity.id)throw Error('只能查看自己的审核记录。')
+  wrap.replaceChildren(btn('← 审核列表',openReviewCenter),el('h2','',p.title),el('p','small',statusOf(p)+' · 提交人 '+p.user.login),externalLink('在 GitHub 查看完整申请、文件和历史对话 ↗',p.html_url))
+  if(d.type==='content'&&d.changes.length){
+   const change=panel('档案变更')
+   for(const [op,k,title] of d.changes)change.append(el('p','',op+' · '+titles[k]+' · '+title))
+   wrap.append(change)
+  }
+  if(d.type==='access'&&d.before&&d.after){
+   wrap.append(panel('人员名单变更',el('p','','原名单：'+(d.before.editors.map(e=>e.login).join('、')||'无')),el('p','','拟生效名单：'+(d.after.editors.map(e=>e.login).join('、')||'无'))))
+  }
+  const files=panel('文件清单 · '+d.files.length+' 项')
+  for(const f of d.files){
+   const detail=el('details');detail.append(el('summary','',f.status+' · '+f.filename))
+   if(f.patch)detail.append(el('pre','review-patch',f.patch))
+   if(/\.(?:jpg|jpeg|png|webp|gif)$/i.test(f.filename)){
+    const image=el('img','review-image');image.alt=f.filename;image.loading='lazy';image.src='https://raw.githubusercontent.com/'+p.head.repo.full_name+'/'+p.head.sha+'/'+f.filename;detail.append(image)
+   }
+   detail.append(externalLink('在 GitHub 查看此版本文件 ↗','https://github.com/'+p.head.repo.full_name+'/blob/'+p.head.sha+'/'+f.filename));files.append(detail)
+  }
+  wrap.append(files)
+  if(p.state!=='open'){wrap.append(el('p','note','此申请已结束。请在 GitHub 查看合并记录或退回原因。'));return}
+  if(!d.fresh||!d.eligible||p.draft)wrap.append(el('p','error','该申请已过期、作者不在现行授权名单或仍为草稿。请退回后同步公开版、重新提交。'))
+  if(active.identity.role==='owner'){
+   const agree=el('input');agree.type='checkbox';const label=el('label','check');label.append(agree,el('span','','我已检查全部文件、变更内容与公开授权，确认合并发布。'))
+   const result=el('p','small'),merge=btn('审核通过 · 合并发布',()=>managementAction(merge,result,async()=>{
+    if(!agree.checked)throw Error('请先确认审核结果。')
+    if(!confirm('确认将此审核申请合并至正式公开分支？'))return
+    await mergeReview({token:active.token,number,expectedSha:p.head.sha,expectedBase:d.head})
+    result.className='success';result.textContent='已合并至 main。等待 GitHub Pages 部署后，请同步公开版。';await openReviewCenter()
+   }),'primary');merge.disabled=!d.fresh||!d.eligible||p.draft||p.mergeable!==true
+   const reason=el('textarea');reason.rows=3;reason.placeholder='填写需要修改的内容及原因'
+   const back=btn('退回并关闭申请',()=>managementAction(back,result,async()=>{
+    if(!confirm('确认退回本申请？申请将保留在 GitHub 记录中。'))return
+    await returnReview({token:active.token,number,expectedSha:p.head.sha,reason:reason.value})
+    await openReviewCenter()
+   }),'danger')
+   wrap.append(panel('管理员审核',label,merge,field('退回原因（公开可见）',reason),back,result))
+  }else wrap.append(el('p','note','等待管理员审核；请查看 GitHub 申请中的反馈。'))
+ }catch(e){msg.className='error';msg.textContent=e.message;if(!msg.isConnected)wrap.append(msg);wrap.append(externalLink('在 GitHub 人工检查申请 ↗','https://github.com/zcl52500-arch/youth-from-vocational-schools/pull/'+number))}
+}
+$('people-management').onclick=()=>openPeople()
+$('review-center').onclick=()=>openReviewCenter()

@@ -42,4 +42,15 @@ https://zcl52500-arch.github.io/youth-from-vocational-schools/admin/
 - GitHub 对外部协作者使用 fine-grained PAT 有限制。暂不建议给普通伙伴授予宽范围 classic PAT；如需多人日常工作而不授予仓库写权，应另行搭建受保护的身份认证与素材/草稿接收服务（例如 GitHub App 后端），由服务端检查名单，所有者审核发布。此项尚未部署。
 - 参考：[GitHub rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)、[限制分支更新](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#restrict-updates)、[访问令牌限制](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)。
 
-**当前实际仓库状态（只读核对）：main 未受保护、rulesets 为空。尚未修改真实仓库设置或授权其他账号。**
+**多人协作功能更新后，需先完成下面的正式保护验收；不能仅凭 CMS 登录成功判定 GitHub 分支已安全。**
+
+## 两级权限及审核中心（本次更新）
+
+- 管理员登录后，顶部出现「人员与权限」「审核管理」。普通编辑者看不到人员管理，只能提交公开档案申请并查看自己的申请记录。
+- 「审核管理」按待审核、已发布（已经合并）、已关闭/退回分类；最多读取最近 1000 条命中目标分支的 PR。审核详情展示档案变更摘要、每个文件及差异、图片预览和 GitHub 原始链接。确认公开许可和差异后，管理员可以直接合并，或填写公开的退回原因并关闭申请。退回后编辑者保留自己的本地工作，重新提交新 PR。
+- CMS 合并之前重新验证所有者身份、当前授权、申请提交 SHA、main SHA、变更文件目录及数据合法性。非 CMS 申请、新增以外的媒体文件操作、代码文件修改、过期基线或作者未获授权的申请不能在后台合并，需人工核查。若多个审核申请同时存在，先合并一份，其他基于旧 main 的申请应当退回、同步、重新提交。管理员自己提交的申请也可以自行审核，不强制由第二人通过。GitHub 合并成功不等于 Pages 已完成部署。
+- 「人员与权限」可以查询 GitHub 用户名并验证其数字 ID、已接受的普通 write 协作者权限，创建授权或取消授权的专用 PR；管理员审核合并授权 PR 后名单才生效。增员之前必须检查主分支规则已生效，并确认绕过者仅有 Repository admin。取消授权时应先在 GitHub Settings → Collaborators 移除真实仓库权限，再合并名单更新；只删除名单不是撤销仓库权限。初始名单依旧为空。
+- 在 GitHub 仓库 Settings → Rules → Rulesets，可创建 active 的 branch ruleset，目标仅 main，选择 Restrict updates / Restrict deletions / Block force pushes，绕过名单只允许 Repository admin，方式为 For pull requests only。保留现有其他规则。建议先在 GitHub 界面配置；CMS 也提供独立的「创建并核验规则」入口，需所有者一次性创建限定此仓库的细粒度令牌（Administration read/write、Contents read、Metadata read）。此令牌不保存在会话之外，使用后应从 GitHub 撤销。若同名已有规则不同，不覆盖。正式规则尚未在本次开发中启用。
+- 普通编辑者作为个人仓库的外部协作者，GitHub 目前不支持 fine-grained PAT 对此仓库写入；可使用专用 GitHub 协作账号创建短期 classic PAT，仅选择 public_repo，但该授权涵盖此账号有权访问的全部公开仓库，而非仅此站点。不要共享管理员令牌。如无法接受这一风险，暂不开放多人编辑，改为未来独立认证后端或组织仓库方案。
+- 真实多账号安全验收：先用管理员配置规则，在 GitHub 检查绕过名单、Pages 发布源 main；使用一个明确获授权的普通协作账号验证可以创建审核 PR、无法直推 main、无法合并 PR、撤销真实仓库权限及名单后无法写入和登录。未通过上述测试前，禁止邀请其他日常编辑者。本地模拟测试并不能代替真实的 GitHub 安全测试。
+- 运行 `node --test tests/*.test.mjs`。现有与新权限、规则、审核、合并安全测试共 26 项通过。当前执行环境没有可运行的 Chromium 二进制，无法执行真实浏览器交互回归；管理员实际令牌发布和规则设置待部署后实测。
